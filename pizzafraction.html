@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🍕 Pizza 等分小偵探 - 10題挑戰版</title>
+    <style>
+        :root {
+            --pizza-crust: #D35400;
+            --pizza-cheese: #FFC107;
+            --line-color: #4E342E;
+            --success-color: #2ECC71;
+            --error-color: #E74C3C;
+        }
+
+        body {
+            font-family: "Microsoft JhengHei", sans-serif;
+            background-color: #fffcf2;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            margin: 0;
+        }
+
+        .game-card {
+            background: white;
+            padding: 25px;
+            border-radius: 40px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.12);
+            text-align: center;
+            width: 420px;
+            position: relative;
+        }
+
+        .header-info {
+            display: flex;
+            justify-content: space-between;
+            color: #E67E22;
+            font-size: 1.2rem;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        h1 { font-size: 1.8rem; color: #333; margin: 10px 0; }
+
+        /* Pizza 舞台 */
+        .pizza-wrapper {
+            position: relative;
+            width: 280px;
+            height: 280px;
+            margin: 20px auto;
+            border-radius: 50%;
+            border: 12px solid var(--pizza-crust);
+            background-color: var(--pizza-cheese);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.15);
+            overflow: hidden; /* 確保超長分線不外露 */
+        }
+
+        /* 裝飾臘腸 */
+        .topping {
+            position: absolute;
+            width: 35px;
+            height: 35px;
+            background-color: #C0392B;
+            border-radius: 50%;
+            opacity: 0.9;
+            z-index: 1;
+            box-shadow: inset -3px -3px rgba(0,0,0,0.2);
+        }
+
+        /* 超長分線：確保從邊緣切到邊緣 */
+        .cut-line {
+            position: absolute;
+            background-color: var(--line-color);
+            z-index: 10;
+            width: 6px;
+            height: 300%; /* 長度遠超容器 */
+            left: 50%;
+            top: 50%;
+            transform-origin: center;
+        }
+
+        .question-text {
+            font-size: 1.4rem;
+            font-weight: 900;
+            margin: 20px 0;
+            color: #2c3e50;
+        }
+
+        .btn-group {
+            display: flex;
+            gap: 15px;
+        }
+
+        .btn {
+            flex: 1;
+            padding: 18px;
+            border: none;
+            border-radius: 50px;
+            color: white;
+            font-size: 1.3rem;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 6px #ccc;
+            transition: all 0.1s;
+        }
+
+        .btn-yes { background-color: var(--success-color); box-shadow: 0 6px #27AE60; }
+        .btn-no { background-color: var(--error-color); box-shadow: 0 6px #C0392B; }
+        .btn:active { transform: translateY(4px); box-shadow: none; }
+        .btn:disabled { background-color: #BDC3C7; box-shadow: none; opacity: 0.7; }
+
+        #result-msg {
+            height: 40px;
+            margin-top: 15px;
+            font-size: 1.3rem;
+            font-weight: bold;
+        }
+
+        /* 結算畫面 */
+        #summary {
+            display: none;
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255,255,255,0.98);
+            border-radius: 40px;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+    </style>
+</head>
+<body>
+
+<div class="game-card">
+    <div id="summary">
+        <h2 id="final-score-text">🍕 任務完成！</h2>
+        <p id="final-rank" style="font-size: 1.2rem; margin-bottom: 20px;"></p>
+        <button class="btn btn-yes" style="max-width: 220px;" onclick="location.reload()">重新開始挑戰</button>
+    </div>
+
+    <div class="header-info">
+        <span>第 <span id="current-q">1</span> / 10 題</span>
+        <span>得分：<span id="score">0</span></span>
+    </div>
+    
+    <h1>🍕 Pizza 分分看</h1>
+    
+    <div class="pizza-wrapper" id="pizza"></div>
+
+    <div class="question-text" id="question">準備中...</div>
+
+    <div class="btn-group">
+        <button id="btn-y" class="btn btn-yes" onclick="handleAnswer(true)">✅ 是等分</button>
+        <button id="btn-n" class="btn btn-no" onclick="handleAnswer(false)">❌ 不是等分</button>
+    </div>
+
+    <div id="result-msg"></div>
+</div>
+
+<script>
+    let score = 0;
+    let questionIndex = 0;
+    let currentTask = null;
+    let questionPool = [];
+
+    // 初始化 10 題不重複題目池
+    function initPool() {
+        const partsArr = [2, 4, 6, 8];
+        let baseTasks = [];
+        
+        // 1. 生成 8 種基本組合 (2,4,6,8 分 x 是/否等分)
+        partsArr.forEach(p => {
+            baseTasks.push({ parts: p, isEqual: true });
+            baseTasks.push({ parts: p, isEqual: false });
+        });
+
+        // 2. 再隨機抽 2 題補足 10 題
+        for(let i=0; i<2; i++) {
+            const randomPart = partsArr[Math.floor(Math.random() * partsArr.length)];
+            const randomEqual = Math.random() > 0.5;
+            baseTasks.push({ parts: randomPart, isEqual: randomEqual });
+        }
+
+        // 3. Fisher-Yates Shuffle 洗牌
+        for (let i = baseTasks.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [baseTasks[i], baseTasks[j]] = [baseTasks[j], baseTasks[i]];
+        }
+        
+        questionPool = baseTasks;
+    }
+
+    function drawPizza() {
+        const pizza = document.getElementById('pizza');
+        pizza.innerHTML = ''; 
+        
+        // 放置固定位置但視覺隨機感的臘腸
+        const toppingPos = [[60,60], [180,70], [120,150], [50,180], [200,190], [140,40]];
+        toppingPos.forEach(pos => {
+            const t = document.createElement('div');
+            t.className = 'topping';
+            t.style.left = pos[0] + 'px';
+            t.style.top = pos[1] + 'px';
+            pizza.appendChild(t);
+        });
+
+        const task = questionPool[questionIndex];
+        currentTask = task;
+        
+        document.getElementById('current-q').textContent = questionIndex + 1;
+        document.getElementById('question').textContent = `這份 Pizza 切成了 ${task.parts} 份，是等分嗎？`;
+
+        const lineCount = task.parts / 2; // 直徑線數量
+        const baseAngle = 180 / lineCount;
+        
+        // 不等分的偏移設定 (明顯偏離圓心)
+        const xOff = task.isEqual ? 0 : (Math.random() > 0.5 ? 1 : -1) * (35 + Math.random() * 10);
+        const yOff = task.isEqual ? 0 : (Math.random() > 0.5 ? 1 : -1) * (20 + Math.random() * 10);
+        const angleJitter = task.isEqual ? 0 : 20; // 角度歪斜
+
+        for (let i = 0; i < lineCount; i++) {
+            const line = document.createElement('div');
+            line.className = 'cut-line';
+            
+            let rotation = (i * baseAngle);
+            if (!task.isEqual && i === 0) rotation += angleJitter; 
+
+            // 使用超長線段與位移，確保完全穿透圓形邊緣
+            line.style.transform = `translate(-50%, -50%) translate(${xOff}px, ${yOff}px) rotate(${rotation}deg)`;
+            pizza.appendChild(line);
+        }
+    }
+
+    function handleAnswer(userChoice) {
+        const msg = document.getElementById('result-msg');
+        const btns = [document.getElementById('btn-y'), document.getElementById('btn-n')];
+        btns.forEach(b => b.disabled = true);
+
+        if (userChoice === currentTask.isEqual) {
+            msg.innerHTML = "<span style='color:var(--success-color)'>⭕ 太強了！答對了！</span>";
+            score += 10;
+            document.getElementById('score').textContent = score;
+        } else {
+            msg.innerHTML = "<span style='color:var(--error-color)'>❌ 哎呀，再看清楚分線喔！</span>";
+        }
+
+        setTimeout(() => {
+            questionIndex++;
+            if (questionIndex < 10) {
+                msg.textContent = "";
+                btns.forEach(b => b.disabled = false);
+                drawPizza();
+            } else {
+                showFinal();
+            }
+        }, 1200);
+    }
+
+    function showFinal() {
+        document.getElementById('summary').style.display = 'flex';
+        document.getElementById('final-score-text').textContent = `挑戰結束！得分：${score}`;
+        let rank = score >= 90 ? "🏆 你是 Pizza 分割大師！" : (score >= 60 ? "🍕 很棒，你是稱職的廚師！" : "🧑‍🍳 沒關係，再多練習幾次！");
+        document.getElementById('final-rank').textContent = rank;
+    }
+
+    // 啟動遊戲
+    initPool();
+    drawPizza();
+</script>
+
+</body>
+</html>
